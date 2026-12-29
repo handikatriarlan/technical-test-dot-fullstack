@@ -68,11 +68,14 @@ Repository: `https://github.com/handikatriarlan/technical-test-dot-fullstack`
 
 - **Global Command Palette (`Cmd+K` / `Ctrl+K`):** Keyboard-navigable launcher (`ArrowUp`, `ArrowDown`, `Enter`, `Escape`) for jumping to pages, opening create modals, applying project status/overdue filters, and triggering admin CSV/PDF exports.
 - **Realtime Auto-Filtering:** Clients and Projects filter automatically on input (debounced search plus instant dropdown and checkbox triggers) without a manual filter submit button.
-- **Live IDR Currency Input:** Project budget fields format Indonesian Rupiah amounts as you type using dot thousand separators and zero trailing decimals while submitting clean numeric values.
-- **Searchable Select Dropdowns:** Custom live-search `<x-select>` components replace native select controls across forms and filter bars.
+- **Live IDR Currency Input:** Project budget fields use the `currencyInput` Alpine.js component to format Indonesian Rupiah amounts as you type with dot thousand separators and zero trailing decimals while submitting clean numeric values.
+- **Searchable Select Dropdowns:** Custom live-search `<x-select>` components powered by `searchableSelect` in `resources/js/app.js` replace native select controls across forms and filter bars.
+- **Blank Create-Modal Defaults:** Create modals for clients and projects open with blank fields (no pre-selected client, status, or deadline; progress starts at `0%`), and validation errors reopen only the modal matching `old('_modal')`.
+- **Zero Page-Load Animations:** Pages and charts render immediately with zero entrance animations (the dashboard doughnut sets `animation: false`; only the overdue badge dot pulses unless `prefers-reduced-motion` is enabled).
+- **Production Login Screen:** `auth/login.blade.php` displays a clean split-panel sign-in form with no demo-account card or prefilled credentials box on the login UI.
 - **Icon-Only Row Actions:** Compact action buttons in tables accompanied by descriptive `title` tooltips and `aria-label` attributes for screen readers.
 - **Flash Toasts:** Status notifications (`components/toast.blade.php`) anchored bottom-right that dismiss automatically after 4.5 seconds or immediately via the close button, with `role="status"` and `aria-live="polite"`.
-- **Persistent Collapsible Sidebar:** Desktop sidebar state is stored in `localStorage` under `dot_track_sidebar` and applied via an inline `<head>` script before paint to prevent layout flicker on reload. Mobile viewports use a focus-managed slide-over drawer.
+- **Persistent Collapsible Sidebar:** Desktop sidebar state is stored in `localStorage` under `dot_track_sidebar` and applied via an inline `<head>` script before paint to prevent layout flicker on reload. Mobile viewports use a focus-managed off-canvas navigation drawer.
 - **Custom Validation Messages:** All 5 Form Requests (`LoginRequest`, `StoreClientRequest`, `UpdateClientRequest`, `StoreProjectRequest`, `UpdateProjectRequest`) define explicit English `messages()` and `attributes()` arrays.
 
 ### Audit Trail
@@ -137,7 +140,7 @@ Observers (ClientObserver, ProjectObserver)       |
      +---> Queue ProjectStatusNotification -------+
                                                   |
                                                   v
-                                        Queue Worker (php artisan queue:work)
+                                        Queue Worker (php artisan dev / queue:work)
                                                   |
                               +-------------------+-------------------+
                               | RESEND_API_KEY set                    | key blank
@@ -200,7 +203,7 @@ database/
 
 resources/
   css/app.css                          # Tailwind CSS v4 entry and custom utility tokens
-  js/app.js                            # Alpine.js and Chart.js bootstrap
+  js/app.js                            # Alpine.js (currencyInput, searchableSelect) and Chart.js bootstrap
   views/
     auth/login.blade.php               # Split-panel guest sign-in page
     clients/                           # index, show, create, edit, _form
@@ -213,6 +216,7 @@ resources/
       empty-state.blade.php            # Empty table/list feedback state
       modal.blade.php                  # Reusable centered modal shell
       progress-slider.blade.php        # 0 to 100% slider with milestone presets
+      select.blade.php                 # Live-search dropdown select component
       status-badge.blade.php           # Pending / In Progress / Completed pill
       toast.blade.php                  # 4.5s auto-dismiss flash toast
     dashboard.blade.php                # Bento KPI grid, Chart.js doughnut, deadlines, logs
@@ -450,33 +454,34 @@ php artisan migrate:fresh --seed
   - `3` currently overdue (`deadline < today` and `status != completed`: 2 In Progress and 1 Pending)
 - **5 initial `activity_logs` entries** so the dashboard activity feed renders populated history immediately
 
-### Step 7: Build Frontend Assets
+### Step 7: Build Frontend Assets (Production)
 
-Compile Tailwind CSS v4, Alpine.js, Chart.js, and self-hosted fonts (`Bricolage Grotesque`, `Inter`, `JetBrains Mono`) into `public/build`:
+Compile Tailwind CSS v4, Alpine.js, Chart.js, and self-hosted fonts (`Bricolage Grotesque`, `Inter`, `JetBrains Mono`) into `public/build` for production or when serving without the Vite dev server:
 
 ```bash
 npm run build
 ```
 
-For active frontend development with hot module replacement (HMR), run `npm run dev` in a separate terminal instead.
+For local development, you do not need to run `npm run dev` separately because `php artisan dev` in Step 8 launches Vite with hot module replacement (HMR) automatically.
 
-### Step 8: Run the Application and Queue Worker
+### Step 8: Run the Application Locally
 
-Start the web server and the Redis queue worker in two terminals:
+Start the full local environment in a single terminal with `php artisan dev`:
 
-- **Terminal 1 (Web Server):**
-  ```bash
-  php artisan serve
-  ```
-  Open `http://127.0.0.1:8000` in your browser.
+```bash
+php artisan dev
+```
 
-- **Terminal 2 (Redis Queue Worker):**
-  ```bash
-  php artisan queue:work --tries=3
-  ```
-  This worker consumes queued `ProjectStatusNotification` jobs from Redis whenever a project is created or marked `completed`.
+Open `http://127.0.0.1:8000` in your browser. Laravel 13's `php artisan dev` runs four processes together (inspect them anytime with `php artisan dev list`):
 
-- **Optional single-terminal shortcut:** `composer run dev` invokes `php artisan dev` (configured in [composer.json](composer.json)). Alternatively, you can install `concurrently` (already listed in `package.json` devDependencies) and run server, queue worker, and Vite together during development.
+- `server`: `php artisan serve` (local HTTP server)
+- `queue`: `php artisan queue:listen --tries=1 --timeout=0` (processes queued `ProjectStatusNotification` jobs from Redis)
+- `logs`: `php artisan pail --timeout=0` (live application log tail)
+- `vite`: `npm run dev` (Vite dev server with HMR)
+
+`composer run dev` wraps the same command with Composer's process timeout disabled (see [composer.json](composer.json)). Useful flags include `--stream`, `--tabs`, and `--inline` for non-TUI output.
+
+**Optional separate processes:** To debug individual processes or run a production-like worker loop, start `php artisan serve` and `php artisan queue:work --tries=3` in separate terminals instead (run `npm run build` beforehand if Vite is not running).
 
 ---
 
@@ -520,7 +525,7 @@ if (
 ```
 
 - When `MAIL_MAILER=resend` and both `services.resend.key` and `resend.api_key` are empty, Laravel switches `mail.default` to `log` at runtime.
-- Queued jobs still run through `php artisan queue:work --tries=3`, render `resources/views/emails/project-status.blade.php`, and write the full HTML email payload to `storage/logs/laravel.log`.
+- Queued jobs still run through the queue process started by `php artisan dev` (or `php artisan queue:work --tries=3`), render `resources/views/emails/project-status.blade.php`, and write the full HTML email payload to `storage/logs/laravel.log`.
 - Because this check reads `config()` instead of `env()`, it remains safe even after running `php artisan config:cache`.
 
 ### Enabling Live Resend Delivery
@@ -533,10 +538,10 @@ if (
    MAIL_FROM_ADDRESS="notifications@your-verified-domain.com"
    MAIL_FROM_NAME="DOT-Track"
    ```
-3. Clear cached configuration and restart the queue worker so it picks up the new settings:
+3. Clear cached configuration and restart `php artisan dev` (or `php artisan queue:work --tries=3` if running separately) so the queue process picks up the new settings:
    ```bash
    php artisan config:clear
-   php artisan queue:work --tries=3
+   php artisan dev
    ```
 4. Create a project or change a project's status to `Completed`, then confirm delivery in the Resend dashboard.
 
@@ -545,6 +550,8 @@ if (
 ## Demo Accounts and Role Permission Matrix
 
 ### Seeded Login Credentials
+
+The login UI (`resources/views/auth/login.blade.php`) omits any demo-account card or prefilled credentials box for a clean sign-in screen. Use these seeded accounts for local access:
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
@@ -676,13 +683,13 @@ Latest verified run via `php artisan test --compact`: **40 passed (203 assertion
   ```bash
   npm run build
   ```
-- Alternatively, keep `npm run dev` running during local development. If a stale `public/hot` file remains after stopping Vite, remove it and run `npm run build`.
+- Alternatively, run `php artisan dev` (which launches Vite automatically) during local development. If a stale `public/hot` file remains after stopping Vite, remove it and run `npm run build`.
 
 ### 4. Emails not sending or missing from the Resend dashboard
 
-- Confirm `php artisan queue:work --tries=3` is running; emails are queued in Redis and will not send until a worker consumes them.
+- Confirm `php artisan dev` (or `php artisan queue:work --tries=3` if running separately) is running; emails are queued in Redis and will not send until a worker consumes them.
 - If `RESEND_API_KEY` is blank in `.env`, `AppServiceProvider::boot()` falls back to the `log` mailer. Inspect `storage/logs/laravel.log` to verify the rendered HTML email output locally.
-- For live Resend delivery, confirm `MAIL_MAILER=resend`, `RESEND_API_KEY` is populated, and `MAIL_FROM_ADDRESS` belongs to a verified domain in Resend. After editing `.env`, run `php artisan config:clear` and restart the queue worker.
+- For live Resend delivery, confirm `MAIL_MAILER=resend`, `RESEND_API_KEY` is populated, and `MAIL_FROM_ADDRESS` belongs to a verified domain in Resend. After editing `.env`, run `php artisan config:clear` and restart `php artisan dev` (or your separate queue worker).
 
 ### 5. Stale configuration after editing `.env`
 
